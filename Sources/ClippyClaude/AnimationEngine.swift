@@ -61,6 +61,10 @@ class AnimationEngine {
     private var idleSpeechTimer: Timer?
     private var pendingAnimation: String?
     private var idleCycleCount = 0
+    private var generation = 0
+
+    /// When true, the current animation loops until explicitly stopped (e.g. by post_tool).
+    private(set) var looping = false
 
     private let idleMessages = [
         "It looks like you\u{2019}re coding. Need help?",
@@ -104,17 +108,20 @@ class AnimationEngine {
     // MARK: - Transition API
 
     /// Primary API for switching animations with a transition style.
-    func transition(to name: String, _ style: TransitionStyle = .blend) {
+    func transition(to name: String, _ style: TransitionStyle = .blend, loop: Bool = false) {
         let animName = agentData.animations[name] != nil ? name : "Idle1_1"
 
         switch style {
         case .cut:
             // Urgent — always interrupt, clear any queued animation
             pendingAnimation = nil
+            looping = loop
             playAnimation(animName)
 
         case .blend:
             if animName == currentAnimation { return }
+            pendingAnimation = nil
+            looping = loop
             if currentAnimation != nil {
                 onTransition?()
             }
@@ -125,10 +132,16 @@ class AnimationEngine {
             if currentAnimation != nil && !isIdle {
                 pendingAnimation = animName
             } else {
+                looping = loop
                 if currentAnimation != nil { onTransition?() }
                 playAnimation(animName)
             }
         }
+    }
+
+    /// Stop looping and return to idle.
+    func stopLooping() {
+        looping = false
     }
 
     // MARK: - Playback (internal)
@@ -145,14 +158,18 @@ class AnimationEngine {
         idleTimer?.invalidate()
         idleTimer = nil
 
+        generation += 1
+        let gen = generation
+
         currentAnimation = animName
         frameIndex = 0
 
         let anim = agentData.animations[animName]!
-        renderNextFrame(anim)
+        renderNextFrame(anim, generation: gen)
     }
 
-    private func renderNextFrame(_ anim: AgentData.Animation) {
+    private func renderNextFrame(_ anim: AgentData.Animation, generation gen: Int) {
+        guard gen == generation else { return }
         guard frameIndex < anim.frames.count else {
             onAnimationEnd()
             return
@@ -174,24 +191,32 @@ class AnimationEngine {
                 cumulative += Double(branch.weight)
                 if roll <= cumulative {
                     frameIndex = branch.frameIndex
-                    scheduleNextFrame(anim, delay: frame.duration)
+                    scheduleNextFrame(anim, delay: frame.duration, generation: gen)
                     return
                 }
             }
         }
 
         frameIndex += 1
-        scheduleNextFrame(anim, delay: frame.duration)
+        scheduleNextFrame(anim, delay: frame.duration, generation: gen)
     }
 
-    private func scheduleNextFrame(_ anim: AgentData.Animation, delay: Int) {
+    private func scheduleNextFrame(_ anim: AgentData.Animation, delay: Int, generation gen: Int) {
         let seconds = max(0.01, Double(delay) / 1000.0)
         animationTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
-            self?.renderNextFrame(anim)
+            self?.renderNextFrame(anim, generation: gen)
         }
     }
 
     private func onAnimationEnd() {
+        // If looping, replay the same animation
+        if looping, let anim = currentAnimation {
+            frameIndex = 0
+            let animation = agentData.animations[anim]!
+            renderNextFrame(animation, generation: generation)
+            return
+        }
+
         currentAnimation = nil
 
         // Play pending animation if one was queued

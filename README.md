@@ -16,7 +16,7 @@ Clippy lives as a floating, always-on-top window in the corner of your screen. T
 | Searching code (Grep) | Searching | "Searching code..." |
 | Spawning a sub-agent | GetTechy | "Calling for backup..." |
 | Sending email (MCP) | SendMail | "Sending a message..." |
-| Task complete | Congratulate | "All done!" |
+| Task complete | GetAttention | "I need your attention!" |
 | Needs your attention | GetAttention | Custom message |
 | Idle for a while | IdleSnooze | Falls asleep |
 
@@ -133,9 +133,11 @@ Communication between the hook and the app is authenticated with a random 256-bi
 └── install-hooks.mjs                 # Installs hooks into ~/.claude/settings.json
 ```
 
-## Special Thanks & Inspiration
+## Credits & Inspiration
 
-- **[clippy-js](https://www.smore.com/clippy-js)** by Smore — the original JavaScript revival of Microsoft's Office Assistants that made the sprite sheets and animation data available to the web. The `agent.json` and `map.png` assets in this project are derived from that work.
+- **[clippy](https://github.com/pithings/clippy)** by pithings — the Clippy sprite sheet and animation data (`agent.json`, `map.png`) used in this project originate from this repository.
+- **[clippy](https://github.com/felixrieseberg/clippy)** by Felix Rieseberg — a standalone Electron desktop app that brings Clippy back as an AI chat assistant. Served as inspiration for building a native macOS companion.
+- **[clippy-js](https://www.smore.com/clippy-js)** by Smore — the original JavaScript revival of Microsoft's Office Assistants that made Clippy available to the web.
 - **[terminal-clippy](https://github.com/SirAntonySir/terminal-clippy)** — my earlier Node.js experiment rendering Clippy animations directly in the terminal using half-block characters. That project proved the concept and informed the animation engine design.
 - **Microsoft Office Assistant (Clippit)** — the original 1997 paperclip that started it all. Love him or hate him, he's iconic.
 - **[Claude Code](https://claude.ai/code)** by Anthropic — the AI coding assistant whose hooks system makes this integration possible.

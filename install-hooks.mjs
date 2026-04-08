@@ -31,36 +31,30 @@ function main() {
 
   if (!settings.hooks) settings.hooks = {};
 
-  const hookCommand = (type) => `CLIPPY_HOOK_TYPE=${type} ${HOOK_SCRIPT}`;
+  const hookEntry = (type) => ({
+    matcher: '',
+    hooks: [{
+      type: 'command',
+      command: `CLIPPY_HOOK_TYPE=${type} ${HOOK_SCRIPT}`,
+    }],
+  });
 
   const clippyHooks = {
-    PreToolUse: [{
-      matcher: '',
-      command: hookCommand('PreToolUse'),
-    }],
-    PostToolUse: [{
-      matcher: '',
-      command: hookCommand('PostToolUse'),
-    }],
-    Stop: [{
-      matcher: '',
-      command: hookCommand('Stop'),
-    }],
-    Notification: [{
-      matcher: '',
-      command: hookCommand('Notification'),
-    }],
-    UserPromptSubmit: [{
-      matcher: '',
-      command: hookCommand('UserPromptSubmit'),
-    }],
+    PreToolUse: [hookEntry('PreToolUse')],
+    PostToolUse: [hookEntry('PostToolUse')],
+    Stop: [hookEntry('Stop')],
+    Notification: [hookEntry('Notification')],
+    UserPromptSubmit: [hookEntry('UserPromptSubmit')],
   };
 
   // Merge with existing hooks (don't overwrite user's other hooks)
   for (const [hookType, newHooks] of Object.entries(clippyHooks)) {
     const existing = settings.hooks[hookType] || [];
-    // Remove any previous clippy hooks
-    const filtered = existing.filter(h => !h.command.includes('hook.sh') && !h.command.includes('CLIPPY_HOOK_TYPE'));
+    // Remove any previous clippy hooks (check nested hooks format)
+    const filtered = existing.filter(h => {
+      const cmd = h.command || (h.hooks && h.hooks[0] && h.hooks[0].command) || '';
+      return !cmd.includes('hook.sh') && !cmd.includes('CLIPPY_HOOK_TYPE');
+    });
     settings.hooks[hookType] = [...filtered, ...newHooks];
   }
 
