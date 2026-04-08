@@ -1,0 +1,246 @@
+import AppKit
+
+// MARK: - Agent data model
+
+struct AgentData: Codable {
+    let framesize: [Int]
+    let animations: [String: Animation]
+
+    struct Animation: Codable {
+        let frames: [Frame]
+    }
+
+    struct Frame: Codable {
+        let duration: Int
+        let images: [[Int]]?
+        let sound: String?
+        let exitBranch: Int?
+        let branching: Branching?
+    }
+
+    struct Branching: Codable {
+        let branches: [Branch]
+    }
+
+    struct Branch: Codable {
+        let frameIndex: Int
+        let weight: Int
+    }
+}
+
+// MARK: - Transition styles
+
+enum TransitionStyle {
+    /// Hard cut — no blending. For urgent state changes (errors, notifications).
+    case cut
+    /// Cross-fade via CATransition. For normal animation switches.
+    case blend
+    /// Wait for current animation to finish, then blend into the next.
+    /// Falls back to blend if already idle.
+    case queue
+}
+
+// MARK: - Animation engine
+
+class AnimationEngine {
+    let agentData: AgentData
+    let frameWidth: Int
+    let frameHeight: Int
+
+    private(set) var currentAnimation: String?
+    var onFrameUpdate: ((NSImage) -> Void)?
+    var onSpeech: ((String) -> Void)?
+
+    /// Called right before a blended transition starts — the window adds a CATransition.
+    var onTransition: (() -> Void)?
+
+    private let cgSpriteSheet: CGImage
+    private var frameIndex = 0
+    private var animationTimer: Timer?
+    private var idleTimer: Timer?
+    private var idleSpeechTimer: Timer?
+    private var pendingAnimation: String?
+    private var idleCycleCount = 0
+
+    private let idleMessages = [
+        "It looks like you\u{2019}re coding. Need help?",
+        "I\u{2019}m waiting for Claude!",
+        "Type something in Claude Code!",
+        "I\u{2019}m here if you need me!",
+        "Double-click me to jump to your terminal!",
+        "Did you know I have 43 animations?",
+        "I\u{2019}ve been here since \u{2019}97!",
+    ]
+
+    private let idleAnimations = [
+        "Idle1_1", "IdleSideToSide", "IdleAtom",
+        "IdleFingerTap", "IdleEyeBrowRaise", "IdleHeadScratch",
+        "RestPose", "IdleRopePile",
+    ]
+
+    var isIdle: Bool {
+        guard let anim = currentAnimation else { return true }
+        return anim.hasPrefix("Idle") || anim == "RestPose"
+    }
+
+    init() {
+        let dataURL = Bundle.module.url(forResource: "agent", withExtension: "json")!
+        let data = try! Data(contentsOf: dataURL)
+        self.agentData = try! JSONDecoder().decode(AgentData.self, from: data)
+
+        let imageURL = Bundle.module.url(forResource: "map", withExtension: "png")!
+        let provider = CGDataProvider(url: imageURL as CFURL)!
+        self.cgSpriteSheet = CGImage(
+            pngDataProviderSource: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )!
+
+        self.frameWidth = agentData.framesize[0]
+        self.frameHeight = agentData.framesize[1]
+    }
+
+    // MARK: - Transition API
+
+    /// Primary API for switching animations with a transition style.
+    func transition(to name: String, _ style: TransitionStyle = .blend) {
+        let animName = agentData.animations[name] != nil ? name : "Idle1_1"
+
+        switch style {
+        case .cut:
+            playAnimation(animName)
+
+        case .blend:
+            if currentAnimation != nil {
+                onTransition?()
+            }
+            playAnimation(animName)
+
+        case .queue:
+            if currentAnimation != nil && !isIdle {
+                pendingAnimation = animName
+            } else {
+                if currentAnimation != nil { onTransition?() }
+                playAnimation(animName)
+            }
+        }
+    }
+
+    // MARK: - Playback (internal)
+
+    func playAnimation(_ name: String) {
+        var animName = name
+        if agentData.animations[animName] == nil {
+            print("[clippy] Unknown animation: \(animName), falling back to Idle1_1")
+            animName = "Idle1_1"
+        }
+
+        animationTimer?.invalidate()
+        animationTimer = nil
+        idleTimer?.invalidate()
+        idleTimer = nil
+
+        currentAnimation = animName
+        frameIndex = 0
+
+        let anim = agentData.animations[animName]!
+        renderNextFrame(anim)
+    }
+
+    private func renderNextFrame(_ anim: AgentData.Animation) {
+        guard frameIndex < anim.frames.count else {
+            onAnimationEnd()
+            return
+        }
+
+        let frame = anim.frames[frameIndex]
+
+        // Extract and display frame
+        if let images = frame.images, let coords = images.first, coords.count >= 2 {
+            let image = extractFrame(x: coords[0], y: coords[1])
+            onFrameUpdate?(image)
+        }
+
+        // Handle probabilistic branching (cumulative weights)
+        if let branching = frame.branching {
+            let roll = Double.random(in: 0...100)
+            var cumulative: Double = 0
+            for branch in branching.branches {
+                cumulative += Double(branch.weight)
+                if roll <= cumulative {
+                    frameIndex = branch.frameIndex
+                    scheduleNextFrame(anim, delay: frame.duration)
+                    return
+                }
+            }
+        }
+
+        frameIndex += 1
+        scheduleNextFrame(anim, delay: frame.duration)
+    }
+
+    private func scheduleNextFrame(_ anim: AgentData.Animation, delay: Int) {
+        let seconds = max(0.01, Double(delay) / 1000.0)
+        animationTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            self?.renderNextFrame(anim)
+        }
+    }
+
+    private func onAnimationEnd() {
+        currentAnimation = nil
+
+        // Play pending animation if one was queued
+        if let pending = pendingAnimation {
+            pendingAnimation = nil
+            onTransition?()
+            playAnimation(pending)
+            return
+        }
+
+        idleCycleCount += 1
+
+        let delay = 2.0 + Double.random(in: 0...4)
+        idleTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self, self.currentAnimation == nil else { return }
+
+            // After many idle cycles, Clippy falls asleep
+            if self.idleCycleCount > 5 && Bool.random() {
+                self.onTransition?()
+                self.playAnimation("IdleSnooze")
+            } else {
+                let pick = self.idleAnimations.randomElement()!
+                self.onTransition?()
+                self.playAnimation(pick)
+            }
+        }
+    }
+
+    // MARK: - Sprite extraction
+
+    private func extractFrame(x: Int, y: Int) -> NSImage {
+        let rect = CGRect(x: x, y: y, width: frameWidth, height: frameHeight)
+        let cropped = cgSpriteSheet.cropping(to: rect)!
+        return NSImage(cgImage: cropped, size: NSSize(width: frameWidth, height: frameHeight))
+    }
+
+    // MARK: - Idle speech
+
+    func scheduleIdleSpeech() {
+        idleSpeechTimer?.invalidate()
+        let delay = 30.0 + Double.random(in: 0...30)
+        idleSpeechTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            if self.isIdle || self.currentAnimation == nil {
+                let msg = self.idleMessages.randomElement()!
+                self.onSpeech?(msg)
+            }
+            self.scheduleIdleSpeech()
+        }
+    }
+
+    func resetIdleSpeechTimer() {
+        idleCycleCount = 0
+        scheduleIdleSpeech()
+    }
+}
