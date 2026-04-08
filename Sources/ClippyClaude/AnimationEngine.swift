@@ -109,15 +109,19 @@ class AnimationEngine {
 
         switch style {
         case .cut:
+            // Urgent — always interrupt, clear any queued animation
+            pendingAnimation = nil
             playAnimation(animName)
 
         case .blend:
+            if animName == currentAnimation { return }
             if currentAnimation != nil {
                 onTransition?()
             }
             playAnimation(animName)
 
         case .queue:
+            if animName == currentAnimation { return }
             if currentAnimation != nil && !isIdle {
                 pendingAnimation = animName
             } else {
