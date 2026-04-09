@@ -5,6 +5,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var animationEngine: AnimationEngine!
     var httpServer: ClippyHttpServer!
+    var debugLogWindow: DebugLogWindow?
+
+    /// Tracks the last animation picked per event key to avoid consecutive repeats.
+    private var lastAnimationForKey: [String: String] = [:]
+
+    /// Pick a random animation from the pool, avoiding the one last used for this key.
+    private func pickAnimation(_ pool: [String], forKey key: String) -> String {
+        let last = lastAnimationForKey[key]
+        let candidates = pool.count > 1 ? pool.filter { $0 != last } : pool
+        let pick = candidates.randomElement()!
+        lastAnimationForKey[key] = pick
+        return pick
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -48,6 +61,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "GetTechy", action: #selector(menuAnim(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Congratulate", action: #selector(menuAnim(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Debug Log", action: #selector(menuToggleDebugLog(_:)), keyEquivalent: "d")
         menu.addItem(withTitle: "Reset Position", action: #selector(menuResetPosition), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit", action: #selector(menuQuit), keyEquivalent: "q")
@@ -70,13 +84,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
+    @objc private func menuToggleDebugLog(_ sender: NSMenuItem) {
+        if let win = debugLogWindow, win.isVisible {
+            win.close()
+            sender.state = .off
+        } else {
+            if debugLogWindow == nil { debugLogWindow = DebugLogWindow() }
+            debugLogWindow!.makeKeyAndOrderFront(nil)
+            sender.state = .on
+        }
+    }
+
     @objc private func menuQuit() {
-        NSApp.terminate(nil)
+        animationEngine.transition(to: "Hide", .cut)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            NSApp.terminate(nil)
+        }
     }
 
     // MARK: - Claude Code event handling
 
     private func handleEvent(_ event: ClaudeEvent) {
+        debugLogWindow?.log(event)
+
         if let tty = event.tty, !tty.isEmpty {
             TerminalFocus.current = TerminalFocus.Info(tty: tty, termApp: event.termApp ?? "")
         }
@@ -94,11 +124,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             handleStop(event)
         case "notification":
             animationEngine.stopLooping()
-            animationEngine.transition(to: "GetAttention", .blend)
+            let anim = pickAnimation(["GetAttention", "Alert", "Wave", "Congratulate"], forKey: "notification")
+            animationEngine.transition(to: anim, .blend)
             window.showSpeech(event.message ?? "Hey! Look at this!")
         case "user_prompt":
             animationEngine.stopLooping()
-            animationEngine.transition(to: "Thinking", .blend, loop: true)
+            let anim = pickAnimation(["Thinking", "Greeting", "Hearing_1", "SendMail", "Wave"], forKey: "user_prompt")
+            animationEngine.transition(to: anim, .blend, loop: true)
             window.showSpeech("Let me think\u{2026}")
         case "animation":
             animationEngine.stopLooping()
@@ -113,141 +145,70 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func handlePreTool(_ event: ClaudeEvent) {
         let tool = (event.tool ?? "").lowercased()
 
-        // Bash / shell commands
-        if tool.contains("bash") {
-            animationEngine.transition(to: "Processing", .blend, loop: true)
-            window.showSpeech("Running a command\u{2026}")
-            return
-        }
+        let (key, pool, speech): (String, [String], String) = {
+            if tool.contains("bash") {
+                return ("bash", ["Processing", "GetTechy", "Writing"], "Running a command\u{2026}")
+            }
+            if tool.contains("read") {
+                return ("read", ["Searching", "LookDown", "LookDownLeft", "LookDownRight", "LookLeft"], "Reading a file\u{2026}")
+            }
+            if tool.contains("glob") {
+                return ("glob", ["LookDown", "LookDownLeft", "LookDownRight", "Searching"], "Finding files\u{2026}")
+            }
+            if tool.contains("grep") {
+                return ("grep", ["Searching", "LookDown", "LookLeft", "LookRight"], "Searching code\u{2026}")
+            }
+            if tool.contains("edit") {
+                return ("edit", ["GetTechy", "Writing", "GetArtsy"], "Editing code\u{2026}")
+            }
+            if tool.contains("write") {
+                return ("write", ["Save", "Writing", "GetTechy"], "Writing a file\u{2026}")
+            }
+            if tool.contains("websearch") {
+                return ("websearch", ["Searching", "CheckingSomething", "LookUpLeft", "LookUpRight"], "Searching the web\u{2026}")
+            }
+            if tool.contains("webfetch") || tool.contains("web_fetch") {
+                return ("webfetch", ["LookRight", "LookLeft", "LookUp", "Searching"], "Fetching a page\u{2026}")
+            }
+            if tool.contains("agent") {
+                return ("agent", ["GetTechy", "GetWizardy", "Processing"], "Calling for backup\u{2026}")
+            }
+            if tool.contains("task") || tool.contains("todo") {
+                return ("task", ["CheckingSomething", "Explain", "LookDown"], "Checking tasks\u{2026}")
+            }
+            if tool.contains("skill") {
+                return ("skill", ["GetWizardy", "GetArtsy", "GetTechy"], "Using a skill\u{2026}")
+            }
+            if tool.contains("notebook") {
+                return ("notebook", ["GetArtsy", "Writing", "GetTechy"], "Working in a notebook\u{2026}")
+            }
+            if tool.contains("lsp") {
+                return ("lsp", ["Explain", "CheckingSomething", "Searching"], "Analyzing code\u{2026}")
+            }
+            if tool.contains("mail") || tool.contains("gmail") || tool.contains("slack") || tool.contains("send") {
+                return ("mail", ["SendMail", "Greeting", "Wave"], "Sending a message\u{2026}")
+            }
+            if tool.contains("print") || tool.contains("pdf") {
+                return ("print", ["Print", "Save", "Writing"], "Preparing output\u{2026}")
+            }
+            if tool.contains("delete") || tool.contains("remove") || tool.contains("clean") {
+                return ("delete", ["EmptyTrash", "GestureDown", "Alert"], "Cleaning up\u{2026}")
+            }
+            if tool.contains("cron") || tool.contains("schedule") {
+                return ("cron", ["Alert", "CheckingSomething", "Processing"], "Setting a schedule\u{2026}")
+            }
+            if tool.contains("ask") || tool.contains("question") {
+                return ("ask", ["Hearing_1", "Greeting", "Wave"], "Listening\u{2026}")
+            }
+            if tool.contains("gesture") || tool.contains("point") {
+                return ("gesture", ["GestureRight", "GestureLeft", "GestureUp", "GestureDown"], "")
+            }
+            return ("fallback", ["Thinking", "Explain", "CheckingSomething"], "Using \(event.tool ?? "a tool")\u{2026}")
+        }()
 
-        // Reading files
-        if tool.contains("read") {
-            animationEngine.transition(to: "Searching", .blend, loop: true)
-            window.showSpeech("Reading a file\u{2026}")
-            return
-        }
-
-        // Finding files
-        if tool.contains("glob") {
-            animationEngine.transition(to: "LookDown", .blend, loop: true)
-            window.showSpeech("Finding files\u{2026}")
-            return
-        }
-
-        // Searching code
-        if tool.contains("grep") {
-            animationEngine.transition(to: "Searching", .blend, loop: true)
-            window.showSpeech("Searching code\u{2026}")
-            return
-        }
-
-        // Editing files
-        if tool.contains("edit") {
-            animationEngine.transition(to: "GetTechy", .blend, loop: true)
-            window.showSpeech("Editing code\u{2026}")
-            return
-        }
-
-        // Writing new files
-        if tool.contains("write") {
-            animationEngine.transition(to: "Save", .blend, loop: true)
-            window.showSpeech("Writing a file\u{2026}")
-            return
-        }
-
-        // Web search
-        if tool.contains("websearch") {
-            animationEngine.transition(to: "LookUp", .blend, loop: true)
-            window.showSpeech("Searching the web\u{2026}")
-            return
-        }
-
-        // Web fetch
-        if tool.contains("webfetch") || tool.contains("web_fetch") {
-            animationEngine.transition(to: "LookRight", .blend, loop: true)
-            window.showSpeech("Fetching a page\u{2026}")
-            return
-        }
-
-        // Spawning sub-agents
-        if tool.contains("agent") {
-            animationEngine.transition(to: "GetTechy", .blend, loop: true)
-            window.showSpeech("Calling for backup\u{2026}")
-            return
-        }
-
-        // Task management
-        if tool.contains("task") || tool.contains("todo") {
-            animationEngine.transition(to: "CheckingSomething", .blend, loop: true)
-            window.showSpeech("Checking tasks\u{2026}")
-            return
-        }
-
-        // Skills / slash commands
-        if tool.contains("skill") {
-            animationEngine.transition(to: "GetWizardy", .blend, loop: true)
-            window.showSpeech("Using a skill\u{2026}")
-            return
-        }
-
-        // Notebook editing
-        if tool.contains("notebook") {
-            animationEngine.transition(to: "GetArtsy", .blend, loop: true)
-            window.showSpeech("Working in a notebook\u{2026}")
-            return
-        }
-
-        // LSP / code intelligence
-        if tool.contains("lsp") {
-            animationEngine.transition(to: "Explain", .blend, loop: true)
-            window.showSpeech("Analyzing code\u{2026}")
-            return
-        }
-
-        // Email / messaging MCP tools
-        if tool.contains("mail") || tool.contains("gmail") || tool.contains("slack") || tool.contains("send") {
-            animationEngine.transition(to: "SendMail", .blend, loop: true)
-            window.showSpeech("Sending a message\u{2026}")
-            return
-        }
-
-        // Print / output tools
-        if tool.contains("print") || tool.contains("pdf") {
-            animationEngine.transition(to: "Print", .blend, loop: true)
-            window.showSpeech("Preparing output\u{2026}")
-            return
-        }
-
-        // Delete / trash / clean operations
-        if tool.contains("delete") || tool.contains("remove") || tool.contains("clean") {
-            animationEngine.transition(to: "EmptyTrash", .blend, loop: true)
-            window.showSpeech("Cleaning up\u{2026}")
-            return
-        }
-
-        // Cron / scheduled tasks
-        if tool.contains("cron") || tool.contains("schedule") {
-            animationEngine.transition(to: "Alert", .blend, loop: true)
-            window.showSpeech("Setting a schedule\u{2026}")
-            return
-        }
-
-        // Hearing / listening (e.g. AskUserQuestion)
-        if tool.contains("ask") || tool.contains("question") {
-            animationEngine.transition(to: "Hearing_1", .blend, loop: true)
-            window.showSpeech("Listening\u{2026}")
-            return
-        }
-
-        // Gesture tools (point at things)
-        if tool.contains("gesture") || tool.contains("point") {
-            animationEngine.transition(to: "GestureRight", .blend, loop: true)
-            return
-        }
-
-        // Fallback
-        animationEngine.transition(to: "Thinking", .blend, loop: true)
-        window.showSpeech("Using \(event.tool ?? "a tool")\u{2026}")
+        let anim = pickAnimation(pool, forKey: "pre_\(key)")
+        animationEngine.transition(to: anim, .blend, loop: true)
+        if !speech.isEmpty { window.showSpeech(speech) }
     }
 
     // MARK: - Stop reason mapping
@@ -255,16 +216,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleStop(_ event: ClaudeEvent) {
         switch event.reason ?? "" {
         case "end_turn":
-            animationEngine.transition(to: "GetAttention", .blend)
+            let anim = pickAnimation(["GetAttention", "Congratulate", "Wave", "GoodBye"], forKey: "stop_end")
+            animationEngine.transition(to: anim, .blend)
             window.showSpeech("I need your attention!")
         case "tool_use":
-            // About to call a tool — quick thinking transition
-            animationEngine.transition(to: "CheckingSomething", .queue)
+            let anim = pickAnimation(["CheckingSomething", "Thinking"], forKey: "stop_tool")
+            animationEngine.transition(to: anim, .queue)
         case "max_tokens":
             animationEngine.transition(to: "Alert", .cut)
             window.showSpeech("Ran out of space!")
         default:
-            animationEngine.transition(to: "Wave", .blend)
+            let anim = pickAnimation(["Wave", "GoodBye", "Greeting"], forKey: "stop_default")
+            animationEngine.transition(to: anim, .blend)
         }
     }
 }
