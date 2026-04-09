@@ -11,6 +11,13 @@ class ClippyWindow: NSWindow {
     private var clickTimer: Timer?
     private var isDragging = false
 
+    /// Callbacks wired by AppDelegate for context menu actions.
+    var onQuit: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
+    var onToggleDebugLog: (() -> Void)?
+    // var onToggleDosTerminal: (() -> Void)?  // Temporarily deactivated
+    var onToggleKeyboardListener: (() -> Void)?
+
     init(animationEngine: AnimationEngine) {
         self.animationEngine = animationEngine
         self.spriteView = NSImageView()
@@ -51,7 +58,7 @@ class ClippyWindow: NSWindow {
             self?.showSpeech(text)
         }
 
-        animationEngine.playAnimation("Show")
+        animationEngine.playAnimation("Greeting")
         animationEngine.scheduleIdleSpeech()
     }
 
@@ -62,8 +69,8 @@ class ClippyWindow: NSWindow {
         container.wantsLayer = true
         contentView = container
 
-        // Sprite view — scaled 1.5x, anchored at bottom center
-        let scale: CGFloat = 1.5
+        // Sprite view — scale to fit window width with some padding
+        let scale: CGFloat = (container.bounds.width - 14) / CGFloat(animationEngine.frameWidth)
         let fw = CGFloat(animationEngine.frameWidth) * scale
         let fh = CGFloat(animationEngine.frameHeight) * scale
         let spriteX = (container.bounds.width - fw) / 2
@@ -87,9 +94,22 @@ class ClippyWindow: NSWindow {
         speechBubble.show(text: text, duration: duration)
     }
 
+    // MARK: - Event dispatch
+
+    override func sendEvent(_ event: NSEvent) {
+        // Borderless windows don't reliably propagate right-click from views
+        // back to the window, so intercept it here.
+        if event.type == .rightMouseDown {
+            rightMouseDown(with: event)
+            return
+        }
+        super.sendEvent(event)
+    }
+
     // MARK: - Click handling
 
     override func mouseDown(with event: NSEvent) {
+        print("[clippy] mouseDown at \(event.locationInWindow), clickCount=\(event.clickCount)")
         isDragging = false
 
         if event.clickCount == 2 {
@@ -115,5 +135,96 @@ class ClippyWindow: NSWindow {
             x: frame.origin.x + event.deltaX,
             y: frame.origin.y - event.deltaY
         ))
+    }
+
+    // MARK: - Right-click context menu
+
+    override func rightMouseDown(with event: NSEvent) {
+        print("[clippy] rightMouseDown at \(event.locationInWindow), clickCount=\(event.clickCount)")
+        let menu = NSMenu()
+
+        // Animations submenu (excluding hidden/unused animations)
+        let animSubmenu = NSMenu()
+        let animNames = animationEngine.agentData.animations.keys.sorted()
+            .filter { !AnimationEngine.hiddenAnimations.contains($0) }
+        for name in animNames {
+            let item = NSMenuItem(title: name, action: #selector(contextPlayAnimation(_:)), keyEquivalent: "")
+            item.target = self
+            animSubmenu.addItem(item)
+        }
+        let animItem = NSMenuItem(title: "Animations", action: nil, keyEquivalent: "")
+        animItem.submenu = animSubmenu
+        menu.addItem(animItem)
+
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(title: "Settings\u{2026}", action: #selector(contextOpenSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        let debugItem = NSMenuItem(title: "Debug Log", action: #selector(contextToggleDebugLog), keyEquivalent: "d")
+        debugItem.target = self
+        menu.addItem(debugItem)
+
+        // DOS Terminal temporarily deactivated
+        // let dosItem = NSMenuItem(title: "DOS Terminal", action: #selector(contextToggleDosTerminal), keyEquivalent: "t")
+        // dosItem.target = self
+        // menu.addItem(dosItem)
+
+        let kbItem = NSMenuItem(title: "Keyboard Listener", action: #selector(contextToggleKeyboardListener), keyEquivalent: "k")
+        kbItem.target = self
+        menu.addItem(kbItem)
+
+        let resetItem = NSMenuItem(title: "Reset Position", action: #selector(contextResetPosition), keyEquivalent: "")
+        resetItem.target = self
+        menu.addItem(resetItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "Quit Clippy", action: #selector(contextQuit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        menu.addItem(.separator())
+        let versionItem = NSMenuItem(title: "ClippyClaude \(ClippyVersion.display)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        menu.addItem(versionItem)
+
+        // Show context menu at click location
+        let locationInWindow = event.locationInWindow
+        menu.popUp(positioning: nil, at: locationInWindow, in: contentView)
+    }
+
+    @objc private func contextPlayAnimation(_ sender: NSMenuItem) {
+        animationEngine.stopLooping()
+        animationEngine.transition(to: sender.title, .blend)
+    }
+
+    @objc private func contextOpenSettings() {
+        onOpenSettings?()
+    }
+
+    @objc private func contextToggleDebugLog() {
+        onToggleDebugLog?()
+    }
+
+    // Temporarily deactivated
+    // @objc private func contextToggleDosTerminal() {
+    //     onToggleDosTerminal?()
+    // }
+
+    @objc private func contextToggleKeyboardListener() {
+        onToggleKeyboardListener?()
+    }
+
+    @objc private func contextResetPosition() {
+        guard let screen = NSScreen.main else { return }
+        let x = screen.visibleFrame.maxX - Self.windowWidth - 40
+        let y = screen.visibleFrame.minY + 40
+        setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    @objc private func contextQuit() {
+        onQuit?()
     }
 }

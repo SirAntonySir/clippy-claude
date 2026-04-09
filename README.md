@@ -4,23 +4,32 @@ A native macOS desktop companion that brings back the classic Microsoft Office A
 
 ![macOS](https://img.shields.io/badge/macOS-13%2B-blue) ![Swift](https://img.shields.io/badge/Swift-5.9-orange) ![License](https://img.shields.io/badge/license-MIT-green)
 
+<p align="center">
+  <img src="assets/screenshot-1.png" width="420" alt="Clippy sitting on the desktop next to Claude Code">
+  <img src="assets/screenshot-2.png" width="420" alt="Clippy idle on the desktop while Claude Code runs">
+</p>
+
 ## What it does
 
 Clippy lives as a floating, always-on-top window in the corner of your screen. Through Claude Code hooks, he receives live events and reacts with context-aware animations:
 
-| Claude Code event | Clippy animation | Speech bubble |
+| Claude Code event | Clippy animations | Speech bubble |
 |---|---|---|
-| Reading a file | Searching | "Reading a file..." |
-| Editing code | Writing | "Editing code..." |
-| Running a shell command | Processing | "Running a command..." |
-| Searching code (Grep) | Searching | "Searching code..." |
-| Spawning a sub-agent | GetTechy | "Calling for backup..." |
+| Running a shell command | Processing, GetTechy, Thinking, Save | "Running a command..." |
+| Editing code | GetTechy, GetArtsy, Writing | "Editing code..." |
+| Reading a file | Searching, CheckingSomething, LookDown | "Reading a file..." |
+| Searching code (Grep) | Searching, CheckingSomething, LookLeft/Right | "Searching code..." |
+| Spawning a sub-agent | Processing, GetTechy, GetArtsy, Thinking | "Calling for backup..." |
+| User sends a prompt | SendMail | "Got it! Let me think..." |
+| Task complete | Congratulate, Alert | "Done!" |
+| Notification | Wave, Alert | Custom message |
 | Sending email (MCP) | SendMail | "Sending a message..." |
-| Task complete | GetAttention | "I need your attention!" |
-| Needs your attention | GetAttention | Custom message |
-| Idle for a while | IdleSnooze | Falls asleep |
+| User typing (5+ keys/sec) | Hearing_1, Writing | — |
+| Idle for a while | IdleSnooze, IdleRopePile | Falls asleep |
 
-When idle, Clippy cycles through random animations, occasionally offers unsolicited advice ("It looks like you're coding. Need help?"), and eventually falls asleep if Claude goes quiet.
+Each tool event picks randomly from its animation pool (avoiding consecutive repeats). Animations loop during tool execution and stop when the tool finishes.
+
+When idle, Clippy cycles through random idle animations (Look directions, finger tapping, head scratching, etc.), occasionally offers unsolicited advice ("It looks like you're coding. Need help?"), and eventually falls asleep if Claude goes quiet for 5+ idle cycles.
 
 **Double-click** Clippy to jump straight to the terminal session running Claude Code (supports iTerm2, Terminal.app, and other terminals). **Drag** him anywhere on screen. Access animations manually from the **menu bar icon** (paperclip).
 
@@ -126,6 +135,9 @@ Communication between the hook and the app is authenticated with a random 256-bi
 │   ├── HttpServer.swift              # Lightweight NWListener-based HTTP server on :7483
 │   ├── AuthToken.swift               # Shared secret generation and cleanup
 │   ├── TerminalFocus.swift           # AppleScript-based terminal focus (iTerm2, Terminal.app)
+│   ├── ToolMappingConfig.swift       # Default animation↔tool mappings and settings persistence
+│   ├── SettingsWindow.swift          # GUI for customizing animation pools and speech text
+│   ├── KeyboardListener.swift        # Global keyboard monitor with burst detection
 │   └── Resources/
 │       ├── agent.json                # Animation frame data (coordinates, durations, branching)
 │       └── map.png                   # Clippy sprite sheet

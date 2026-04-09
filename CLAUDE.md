@@ -44,3 +44,33 @@ Claude Code hook → hook.sh (stdin JSON) → HTTP POST 127.0.0.1:7483/event →
 ### Event Types
 
 The `ClaudeEvent` struct (in HttpServer.swift) accepts these types: `pre_tool`, `post_tool`, `stop`, `notification`, `user_prompt`, `animation`. The `type` field drives dispatch in `AppDelegate.handleEvent()`.
+
+### Animation Categories
+
+The 43 sprite sheet animations are grouped by purpose:
+
+| Category | Animations | Used for |
+|----------|-----------|----------|
+| **Processing** | Thinking, Processing, GetTechy, GetArtsy, Save, Print, Writing | bash, edit, write, agent, skill, notebook |
+| **Search** | Searching, CheckingSomething, Explain | read, glob, grep, websearch, webfetch, lsp, task |
+| **Idle** | Idle1_1, IdleEyeBrowRaise, IdleFingerTap, IdleHeadScratch, Look* (8 directions), Explain | Random idle cycling between events |
+| **Snooze** | IdleSnooze, IdleRopePile | After 5+ idle cycles, Clippy falls asleep |
+| **Attention** | Wave, GetAttention (wide eyes) | Notifications, task completion |
+| **Completion** | Congratulate (checkmark), GetAttention | stop_end_turn, stop_default |
+| **Communication** | SendMail, Hearing_1 | user_prompt, mail, tty_typing, ask |
+| **Lifecycle** | Greeting (spawn), GoodBye (despawn) | App launch and quit |
+| **Cleanup** | EmptyTrash | delete operations |
+| **Gestures** | GestureUp/Down/Left/Right | Reserved for future use |
+| **Unused** | Hide, Show, IdleAtom, IdleSideToSide, RestPose, Alert (mislabeled — actually headphones, same as Hearing_1), GetWizardy | Not mapped, available in menu |
+
+### Transition Styles
+
+- `.cut` — hard interrupt, clears queue (urgent: errors, quit)
+- `.blend` — cross-fade, skips if same animation already playing (default)
+- `.queue` — waits for current animation to finish, then blends (gentle: post_tool)
+
+Pre-tool events loop until a post_tool/stop event calls `stopLooping()`.
+
+### Typing Detection
+
+The keyboard listener uses burst detection: only triggers after 5+ keystrokes within 1 second. This avoids reacting to single Enter presses. A debounce interval (default 3s) prevents rapid re-triggering.

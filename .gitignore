@@ -1,2 +1,5 @@
 .build/
 .swiftpm/
+Sources/ClippyClaude/Version.swift
+scripts/
+*.tmp

@@ -65,6 +65,29 @@ class AnimationEngine {
 
     /// When true, the current animation loops until explicitly stopped (e.g. by post_tool).
     private(set) var looping = false
+    private var loopStartTime: Date?
+    private var loopRotationTimer: Timer?
+
+    /// Called when a looping animation has been playing for too long and should rotate.
+    /// AppDelegate wires this to pick a new animation from the current pool.
+    var onLoopRotation: (() -> Void)?
+
+    /// How long a looping animation plays before requesting a rotation (seconds).
+    var loopRotationInterval: TimeInterval = 20.0
+
+    /// Animations that play once and never loop (narrative/one-shot animations).
+    private let oneShotAnimations: Set<String> = [
+        "SendMail", "Greeting", "GoodBye", "Congratulate", "Wave",
+        "GetAttention", "EmptyTrash", "GetWizardy", "Alert",
+        "Hide", "Show",
+    ]
+
+    /// Animations excluded from menus (mislabeled, duplicates, or not useful).
+    static let hiddenAnimations: Set<String> = [
+        "Hide", "Show", "IdleAtom", "IdleSideToSide", "RestPose",
+        "Alert",    // Mislabeled — actually headphones, duplicate of Hearing_1
+        "GetWizardy", // Same hold frame as Congratulate
+    ]
 
     private let idleMessages = [
         "It looks like you\u{2019}re coding. Need help?",
@@ -77,10 +100,14 @@ class AnimationEngine {
     ]
 
     private let idleAnimations = [
-        "Idle1_1", "IdleSideToSide", "IdleAtom",
-        "IdleFingerTap", "IdleEyeBrowRaise", "IdleHeadScratch",
-        "RestPose", "IdleRopePile",
+        "Idle1_1", "IdleEyeBrowRaise", "IdleFingerTap", "IdleHeadScratch",
+        "LookDown", "LookDownLeft", "LookDownRight",
+        "LookLeft", "LookRight",
+        "LookUp", "LookUpLeft", "LookUpRight",
+        "Explain",
     ]
+
+    private let snoozeAnimations = ["IdleSnooze", "IdleRopePile"]
 
     var isIdle: Bool {
         guard let anim = currentAnimation else { return true }
@@ -111,17 +138,20 @@ class AnimationEngine {
     func transition(to name: String, _ style: TransitionStyle = .blend, loop: Bool = false) {
         let animName = agentData.animations[name] != nil ? name : "Idle1_1"
 
+        // One-shot animations never loop, regardless of the request
+        let effectiveLoop = loop && !oneShotAnimations.contains(animName)
+
         switch style {
         case .cut:
             // Urgent — always interrupt, clear any queued animation
             pendingAnimation = nil
-            looping = loop
+            looping = effectiveLoop
             playAnimation(animName)
 
         case .blend:
-            if animName == currentAnimation { return }
+            if animName == currentAnimation && !loop { return }
             pendingAnimation = nil
-            looping = loop
+            looping = effectiveLoop
             if currentAnimation != nil {
                 onTransition?()
             }
@@ -132,16 +162,41 @@ class AnimationEngine {
             if currentAnimation != nil && !isIdle {
                 pendingAnimation = animName
             } else {
-                looping = loop
+                looping = effectiveLoop
                 if currentAnimation != nil { onTransition?() }
                 playAnimation(animName)
             }
+        }
+
+        // Start or stop the rotation timer based on looping state
+        if effectiveLoop {
+            startLoopRotationTimer()
+        } else {
+            cancelLoopRotationTimer()
         }
     }
 
     /// Stop looping and return to idle.
     func stopLooping() {
         looping = false
+        cancelLoopRotationTimer()
+    }
+
+    // MARK: - Loop rotation
+
+    private func startLoopRotationTimer() {
+        loopStartTime = Date()
+        loopRotationTimer?.invalidate()
+        loopRotationTimer = Timer.scheduledTimer(withTimeInterval: loopRotationInterval, repeats: false) { [weak self] _ in
+            guard let self, self.looping else { return }
+            self.onLoopRotation?()
+        }
+    }
+
+    private func cancelLoopRotationTimer() {
+        loopRotationTimer?.invalidate()
+        loopRotationTimer = nil
+        loopStartTime = nil
     }
 
     // MARK: - Playback (internal)
@@ -236,7 +291,7 @@ class AnimationEngine {
             // After many idle cycles, Clippy falls asleep
             if self.idleCycleCount > 5 && Bool.random() {
                 self.onTransition?()
-                self.playAnimation("IdleSnooze")
+                self.playAnimation(self.snoozeAnimations.randomElement()!)
             } else {
                 let pick = self.idleAnimations.randomElement()!
                 self.onTransition?()

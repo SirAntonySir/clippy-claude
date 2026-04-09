@@ -6,9 +6,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var animationEngine: AnimationEngine!
     var httpServer: ClippyHttpServer!
     var debugLogWindow: DebugLogWindow?
+    // var dosTerminal: Win98TerminalWindow?  // Temporarily deactivated
+    private var settingsWindow: SettingsWindow?
+    private var settings: ClippySettings!
+    private var keyboardListener: KeyboardListener?
 
     /// Tracks the last animation picked per event key to avoid consecutive repeats.
     private var lastAnimationForKey: [String: String] = [:]
+
+    /// The current mapping key being played (for loop rotation).
+    private var currentPlayingKey: String?
 
     /// Pick a random animation from the pool, avoiding the one last used for this key.
     private func pickAnimation(_ pool: [String], forKey key: String) -> String {
@@ -21,15 +28,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        print("[clippy] ClippyClaude \(ClippyVersion.display)")
 
         AuthToken.generate()
 
         animationEngine = AnimationEngine()
+        animationEngine.onLoopRotation = { [weak self] in
+            guard let self, let key = self.currentPlayingKey else { return }
+            self.playMapping(key, loop: true)
+        }
+
+        let validAnims = Set(animationEngine.agentData.animations.keys)
+        settings = SettingsManager.load(validAnimations: validAnims)
 
         window = ClippyWindow(animationEngine: animationEngine)
+        window.onQuit = { [weak self] in self?.menuQuit() }
+        window.onOpenSettings = { [weak self] in self?.openSettings() }
+        window.onToggleDebugLog = { [weak self] in self?.toggleDebugLog() }
+        // window.onToggleDosTerminal = { [weak self] in self?.toggleDosTerminal() }  // Temporarily deactivated
+        window.onToggleKeyboardListener = { [weak self] in self?.toggleKeyboardListener() }
         window.orderFront(nil)
 
         setupStatusItem()
+        setupKeyboardListener()
 
         httpServer = ClippyHttpServer { [weak self] event in
             DispatchQueue.main.async {
@@ -53,15 +74,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
-        menu.addItem(withTitle: "Wave", action: #selector(menuAnim(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Greeting", action: #selector(menuAnim(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Thinking", action: #selector(menuAnim(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "GetWizardy", action: #selector(menuAnim(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "GetArtsy", action: #selector(menuAnim(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "GetTechy", action: #selector(menuAnim(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Congratulate", action: #selector(menuAnim(_:)), keyEquivalent: "")
+        let versionItem = NSMenuItem(title: "ClippyClaude \(ClippyVersion.display)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        menu.addItem(versionItem)
         menu.addItem(.separator())
+
+        // Animations submenu (excluding hidden/unused animations)
+        let animSubmenu = NSMenu()
+        let animNames = animationEngine.agentData.animations.keys.sorted()
+            .filter { !AnimationEngine.hiddenAnimations.contains($0) }
+        for name in animNames {
+            let item = NSMenuItem(title: name, action: #selector(menuAnim(_:)), keyEquivalent: "")
+            item.target = self
+            animSubmenu.addItem(item)
+        }
+        let animItem = NSMenuItem(title: "Animations", action: nil, keyEquivalent: "")
+        animItem.submenu = animSubmenu
+        menu.addItem(animItem)
+
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings\u{2026}", action: #selector(menuOpenSettings), keyEquivalent: ",")
         menu.addItem(withTitle: "Debug Log", action: #selector(menuToggleDebugLog(_:)), keyEquivalent: "d")
+        // menu.addItem(withTitle: "DOS Terminal", action: #selector(menuToggleDosTerminal(_:)), keyEquivalent: "t")  // Temporarily deactivated
+        let kbItem = NSMenuItem(title: "Keyboard Listener", action: #selector(menuToggleKeyboardListener(_:)), keyEquivalent: "k")
+        kbItem.state = keyboardListener?.isRunning == true ? .on : .off
+        menu.addItem(kbItem)
         menu.addItem(withTitle: "Reset Position", action: #selector(menuResetPosition), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit", action: #selector(menuQuit), keyEquivalent: "q")
@@ -74,7 +111,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func menuAnim(_ sender: NSMenuItem) {
+        animationEngine.stopLooping()
         animationEngine.transition(to: sender.title, .blend)
+    }
+
+    @objc private func menuOpenSettings() {
+        openSettings()
     }
 
     @objc private func menuResetPosition() {
@@ -85,18 +127,92 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func menuToggleDebugLog(_ sender: NSMenuItem) {
+        toggleDebugLog()
+        sender.state = debugLogWindow?.isVisible == true ? .on : .off
+    }
+
+    // Temporarily deactivated
+    // @objc private func menuToggleDosTerminal(_ sender: NSMenuItem) {
+    //     toggleDosTerminal()
+    //     sender.state = dosTerminal?.isVisible == true ? .on : .off
+    // }
+
+    @objc private func menuToggleKeyboardListener(_ sender: NSMenuItem) {
+        toggleKeyboardListener()
+        sender.state = keyboardListener?.isRunning == true ? .on : .off
+    }
+
+    // Temporarily deactivated
+    // private func toggleDosTerminal() {
+    //     if let win = dosTerminal, win.isVisible {
+    //         win.close()
+    //     } else {
+    //         if dosTerminal == nil { dosTerminal = Win98TerminalWindow() }
+    //         dosTerminal!.makeKeyAndOrderFront(nil)
+    //     }
+    // }
+
+    private func toggleDebugLog() {
         if let win = debugLogWindow, win.isVisible {
             win.close()
-            sender.state = .off
         } else {
             if debugLogWindow == nil { debugLogWindow = DebugLogWindow() }
             debugLogWindow!.makeKeyAndOrderFront(nil)
-            sender.state = .on
         }
     }
 
+    private func openSettings() {
+        if let win = settingsWindow, win.isVisible {
+            win.makeKeyAndOrderFront(nil)
+            return
+        }
+        let allAnims = animationEngine.agentData.animations.keys.sorted()
+            .filter { !AnimationEngine.hiddenAnimations.contains($0) }
+        settingsWindow = SettingsWindow(settings: settings, allAnimations: allAnims)
+        settingsWindow!.onSave = { [weak self] newSettings in
+            guard let self else { return }
+            self.settings = newSettings
+            SettingsManager.save(newSettings)
+            // Update keyboard listener
+            self.keyboardListener?.debounceInterval = newSettings.ttyListenerDebounce
+            if newSettings.ttyListenerEnabled {
+                if !(self.keyboardListener?.isRunning ?? false) {
+                    self.keyboardListener?.start()
+                }
+            } else {
+                self.keyboardListener?.stop()
+            }
+        }
+        settingsWindow!.makeKeyAndOrderFront(nil)
+    }
+
+    private func setupKeyboardListener() {
+        keyboardListener = KeyboardListener()
+        keyboardListener!.debounceInterval = settings.ttyListenerDebounce
+        keyboardListener!.onTypingDetected = { [weak self] in
+            guard let self else { return }
+            guard self.animationEngine.isIdle || self.animationEngine.currentAnimation == nil else { return }
+            self.playMapping("tty_typing")
+        }
+        if settings.ttyListenerEnabled {
+            keyboardListener!.start()
+        }
+    }
+
+    private func toggleKeyboardListener() {
+        guard let listener = keyboardListener else { return }
+        if listener.isRunning {
+            listener.stop()
+            settings.ttyListenerEnabled = false
+        } else {
+            listener.start()
+            settings.ttyListenerEnabled = true
+        }
+        SettingsManager.save(settings)
+    }
+
     @objc private func menuQuit() {
-        animationEngine.transition(to: "Hide", .cut)
+        animationEngine.transition(to: "GoodBye", .cut)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             NSApp.terminate(nil)
         }
@@ -124,14 +240,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             handleStop(event)
         case "notification":
             animationEngine.stopLooping()
-            let anim = pickAnimation(["GetAttention", "Alert", "Wave", "Congratulate"], forKey: "notification")
-            animationEngine.transition(to: anim, .blend)
-            window.showSpeech(event.message ?? "Hey! Look at this!")
+            playMapping("notification", substitutions: ["{message}": event.message ?? "Hey! Look at this!"])
         case "user_prompt":
             animationEngine.stopLooping()
-            let anim = pickAnimation(["Thinking", "Greeting", "Hearing_1", "SendMail", "Wave"], forKey: "user_prompt")
-            animationEngine.transition(to: anim, .blend, loop: true)
-            window.showSpeech("Let me think\u{2026}")
+            playMapping("user_prompt", loop: true)
         case "animation":
             animationEngine.stopLooping()
             animationEngine.transition(to: event.name ?? "Wave", .blend)
@@ -142,73 +254,34 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Pre-tool mapping
 
+    private func toolKey(for toolName: String) -> String {
+        let tool = toolName.lowercased()
+        // More specific patterns first
+        if tool.contains("websearch") { return "websearch" }
+        if tool.contains("webfetch") || tool.contains("web_fetch") { return "webfetch" }
+        if tool.contains("bash") { return "bash" }
+        if tool.contains("read") { return "read" }
+        if tool.contains("glob") { return "glob" }
+        if tool.contains("grep") { return "grep" }
+        if tool.contains("edit") { return "edit" }
+        if tool.contains("write") { return "write" }
+        if tool.contains("agent") { return "agent" }
+        if tool.contains("task") || tool.contains("todo") { return "task" }
+        if tool.contains("skill") { return "skill" }
+        if tool.contains("notebook") { return "notebook" }
+        if tool.contains("lsp") { return "lsp" }
+        if tool.contains("mail") || tool.contains("gmail") || tool.contains("slack") || tool.contains("send") { return "mail" }
+        if tool.contains("print") || tool.contains("pdf") { return "print" }
+        if tool.contains("delete") || tool.contains("remove") || tool.contains("clean") { return "delete" }
+        if tool.contains("cron") || tool.contains("schedule") { return "cron" }
+        if tool.contains("ask") || tool.contains("question") { return "ask" }
+        if tool.contains("gesture") || tool.contains("point") { return "gesture" }
+        return "fallback"
+    }
+
     private func handlePreTool(_ event: ClaudeEvent) {
-        let tool = (event.tool ?? "").lowercased()
-
-        let (key, pool, speech): (String, [String], String) = {
-            if tool.contains("bash") {
-                return ("bash", ["Processing", "GetTechy", "Writing"], "Running a command\u{2026}")
-            }
-            if tool.contains("read") {
-                return ("read", ["Searching", "LookDown", "LookDownLeft", "LookDownRight", "LookLeft"], "Reading a file\u{2026}")
-            }
-            if tool.contains("glob") {
-                return ("glob", ["LookDown", "LookDownLeft", "LookDownRight", "Searching"], "Finding files\u{2026}")
-            }
-            if tool.contains("grep") {
-                return ("grep", ["Searching", "LookDown", "LookLeft", "LookRight"], "Searching code\u{2026}")
-            }
-            if tool.contains("edit") {
-                return ("edit", ["GetTechy", "Writing", "GetArtsy"], "Editing code\u{2026}")
-            }
-            if tool.contains("write") {
-                return ("write", ["Save", "Writing", "GetTechy"], "Writing a file\u{2026}")
-            }
-            if tool.contains("websearch") {
-                return ("websearch", ["Searching", "CheckingSomething", "LookUpLeft", "LookUpRight"], "Searching the web\u{2026}")
-            }
-            if tool.contains("webfetch") || tool.contains("web_fetch") {
-                return ("webfetch", ["LookRight", "LookLeft", "LookUp", "Searching"], "Fetching a page\u{2026}")
-            }
-            if tool.contains("agent") {
-                return ("agent", ["GetTechy", "GetWizardy", "Processing"], "Calling for backup\u{2026}")
-            }
-            if tool.contains("task") || tool.contains("todo") {
-                return ("task", ["CheckingSomething", "Explain", "LookDown"], "Checking tasks\u{2026}")
-            }
-            if tool.contains("skill") {
-                return ("skill", ["GetWizardy", "GetArtsy", "GetTechy"], "Using a skill\u{2026}")
-            }
-            if tool.contains("notebook") {
-                return ("notebook", ["GetArtsy", "Writing", "GetTechy"], "Working in a notebook\u{2026}")
-            }
-            if tool.contains("lsp") {
-                return ("lsp", ["Explain", "CheckingSomething", "Searching"], "Analyzing code\u{2026}")
-            }
-            if tool.contains("mail") || tool.contains("gmail") || tool.contains("slack") || tool.contains("send") {
-                return ("mail", ["SendMail", "Greeting", "Wave"], "Sending a message\u{2026}")
-            }
-            if tool.contains("print") || tool.contains("pdf") {
-                return ("print", ["Print", "Save", "Writing"], "Preparing output\u{2026}")
-            }
-            if tool.contains("delete") || tool.contains("remove") || tool.contains("clean") {
-                return ("delete", ["EmptyTrash", "GestureDown", "Alert"], "Cleaning up\u{2026}")
-            }
-            if tool.contains("cron") || tool.contains("schedule") {
-                return ("cron", ["Alert", "CheckingSomething", "Processing"], "Setting a schedule\u{2026}")
-            }
-            if tool.contains("ask") || tool.contains("question") {
-                return ("ask", ["Hearing_1", "Greeting", "Wave"], "Listening\u{2026}")
-            }
-            if tool.contains("gesture") || tool.contains("point") {
-                return ("gesture", ["GestureRight", "GestureLeft", "GestureUp", "GestureDown"], "")
-            }
-            return ("fallback", ["Thinking", "Explain", "CheckingSomething"], "Using \(event.tool ?? "a tool")\u{2026}")
-        }()
-
-        let anim = pickAnimation(pool, forKey: "pre_\(key)")
-        animationEngine.transition(to: anim, .blend, loop: true)
-        if !speech.isEmpty { window.showSpeech(speech) }
+        let key = toolKey(for: event.tool ?? "")
+        playMapping(key, loop: true, substitutions: ["{tool}": event.tool ?? "a tool"])
     }
 
     // MARK: - Stop reason mapping
@@ -216,19 +289,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleStop(_ event: ClaudeEvent) {
         switch event.reason ?? "" {
         case "end_turn":
-            let anim = pickAnimation(["GetAttention", "Congratulate", "Wave", "GoodBye"], forKey: "stop_end")
-            animationEngine.transition(to: anim, .blend)
-            window.showSpeech("I need your attention!")
+            playMapping("stop_end_turn")
         case "tool_use":
-            let anim = pickAnimation(["CheckingSomething", "Thinking"], forKey: "stop_tool")
-            animationEngine.transition(to: anim, .queue)
+            playMapping("stop_tool_use", style: .queue)
         case "max_tokens":
-            animationEngine.transition(to: "Alert", .cut)
-            window.showSpeech("Ran out of space!")
+            playMapping("stop_max_tokens", style: .cut)
         default:
-            let anim = pickAnimation(["Wave", "GoodBye", "Greeting"], forKey: "stop_default")
-            animationEngine.transition(to: anim, .blend)
+            playMapping("stop_default")
         }
+    }
+
+    // MARK: - Generic mapping playback
+
+    private func playMapping(_ key: String, style: TransitionStyle = .blend, loop: Bool = false,
+                             substitutions: [String: String] = [:]) {
+        let mapping = settings.toolMappings[key] ?? ToolMapping(animations: ["Thinking"], speech: "")
+        let pool = mapping.animations.isEmpty ? ["Thinking"] : mapping.animations
+        let anim = pickAnimation(pool, forKey: key)
+        currentPlayingKey = loop ? key : nil
+        animationEngine.transition(to: anim, style, loop: loop)
+
+        var speech = mapping.speech
+        for (placeholder, value) in substitutions {
+            speech = speech.replacingOccurrences(of: placeholder, with: value)
+        }
+        if !speech.isEmpty { window.showSpeech(speech) }
     }
 }
 
