@@ -2,7 +2,7 @@
 
 A native macOS desktop companion that brings back the classic Microsoft Office Assistant — Clippy — and connects him to [Claude Code](https://claude.ai/code). Clippy sits on your desktop, reacts to what Claude is doing in real time, and shows speech bubbles describing each action.
 
-![macOS](https://img.shields.io/badge/macOS-13%2B-blue) ![Swift](https://img.shields.io/badge/Swift-5.9-orange) ![License](https://img.shields.io/badge/license-MIT-green)
+![macOS](https://img.shields.io/badge/macOS-13%2B-blue) ![Swift](https://img.shields.io/badge/Swift-5.9-orange)
 
 <p align="center">
   <img src="assets/screenshot-1.png" width="420" alt="Clippy sitting on the desktop next to Claude Code">
@@ -149,11 +149,11 @@ Communication between the hook and the app is authenticated with a random 256-bi
 
 - **[clippy](https://github.com/pithings/clippy)** by pithings — the Clippy sprite sheet and animation data (`agent.json`, `map.png`) used in this project originate from this repository.
 - **[clippy](https://github.com/felixrieseberg/clippy)** by Felix Rieseberg — a standalone Electron desktop app that brings Clippy back as an AI chat assistant. Served as inspiration for building a native macOS companion.
-- **[clippy-js](https://www.smore.com/clippy-js)** by Smore — the original JavaScript revival of Microsoft's Office Assistants that made Clippy available to the web.
-- **[terminal-clippy](https://github.com/SirAntonySir/terminal-clippy)** — my earlier Node.js experiment rendering Clippy animations directly in the terminal using half-block characters. That project proved the concept and informed the animation engine design.
 - **Microsoft Office Assistant (Clippit)** — the original 1997 paperclip that started it all. Love him or hate him, he's iconic.
 - **[Claude Code](https://claude.ai/code)** by Anthropic — the AI coding assistant whose hooks system makes this integration possible.
 
 ## License
 
-MIT
+The application code in this repository is MIT-licensed.
+
+The Clippy sprite sheet (`map.png`) and animation data (`agent.json`) are the property of Microsoft. They are not covered by this project's license. See the [upstream notice](https://github.com/pithings/clippy/blob/master/LICENCE) for details.
