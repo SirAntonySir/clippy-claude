@@ -6,7 +6,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var animationEngine: AnimationEngine!
     var httpServer: ClippyHttpServer!
     var debugLogWindow: DebugLogWindow?
-    // var dosTerminal: Win98TerminalWindow?  // Temporarily deactivated
     private var settingsWindow: SettingsWindow?
     private var settings: ClippySettings!
     private var keyboardListener: KeyboardListener?
@@ -21,7 +20,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func pickAnimation(_ pool: [String], forKey key: String) -> String {
         let last = lastAnimationForKey[key]
         let candidates = pool.count > 1 ? pool.filter { $0 != last } : pool
-        let pick = candidates.randomElement()!
+        let pick = candidates.randomElement() ?? pool.first ?? "Idle1_1"
         lastAnimationForKey[key] = pick
         return pick
     }
@@ -45,7 +44,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.onQuit = { [weak self] in self?.menuQuit() }
         window.onOpenSettings = { [weak self] in self?.openSettings() }
         window.onToggleDebugLog = { [weak self] in self?.toggleDebugLog() }
-        // window.onToggleDosTerminal = { [weak self] in self?.toggleDosTerminal() }  // Temporarily deactivated
         window.onToggleKeyboardListener = { [weak self] in self?.toggleKeyboardListener() }
         window.orderFront(nil)
 
@@ -95,7 +93,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Settings\u{2026}", action: #selector(menuOpenSettings), keyEquivalent: ",")
         menu.addItem(withTitle: "Debug Log", action: #selector(menuToggleDebugLog(_:)), keyEquivalent: "d")
-        // menu.addItem(withTitle: "DOS Terminal", action: #selector(menuToggleDosTerminal(_:)), keyEquivalent: "t")  // Temporarily deactivated
         let kbItem = NSMenuItem(title: "Keyboard Listener", action: #selector(menuToggleKeyboardListener(_:)), keyEquivalent: "k")
         kbItem.state = keyboardListener?.isRunning == true ? .on : .off
         menu.addItem(kbItem)
@@ -131,26 +128,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         sender.state = debugLogWindow?.isVisible == true ? .on : .off
     }
 
-    // Temporarily deactivated
-    // @objc private func menuToggleDosTerminal(_ sender: NSMenuItem) {
-    //     toggleDosTerminal()
-    //     sender.state = dosTerminal?.isVisible == true ? .on : .off
-    // }
-
     @objc private func menuToggleKeyboardListener(_ sender: NSMenuItem) {
         toggleKeyboardListener()
         sender.state = keyboardListener?.isRunning == true ? .on : .off
     }
-
-    // Temporarily deactivated
-    // private func toggleDosTerminal() {
-    //     if let win = dosTerminal, win.isVisible {
-    //         win.close()
-    //     } else {
-    //         if dosTerminal == nil { dosTerminal = Win98TerminalWindow() }
-    //         dosTerminal!.makeKeyAndOrderFront(nil)
-    //     }
-    // }
 
     private func toggleDebugLog() {
         if let win = debugLogWindow, win.isVisible {

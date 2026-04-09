@@ -15,7 +15,6 @@ class ClippyWindow: NSWindow {
     var onQuit: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onToggleDebugLog: (() -> Void)?
-    // var onToggleDosTerminal: (() -> Void)?  // Temporarily deactivated
     var onToggleKeyboardListener: (() -> Void)?
 
     init(animationEngine: AnimationEngine) {
@@ -24,9 +23,9 @@ class ClippyWindow: NSWindow {
         self.speechBubble = SpeechBubbleView()
 
         // Position at bottom-right of screen
-        let screen = NSScreen.main ?? NSScreen.screens[0]
-        let x = screen.visibleFrame.maxX - Self.windowWidth - 40
-        let y = screen.visibleFrame.minY + 40
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let x = (screen?.visibleFrame.maxX ?? 800) - Self.windowWidth - 40
+        let y = (screen?.visibleFrame.minY ?? 0) + 40
         let frame = NSRect(x: x, y: y, width: Self.windowWidth, height: Self.windowHeight)
 
         super.init(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -166,11 +165,6 @@ class ClippyWindow: NSWindow {
         debugItem.target = self
         menu.addItem(debugItem)
 
-        // DOS Terminal temporarily deactivated
-        // let dosItem = NSMenuItem(title: "DOS Terminal", action: #selector(contextToggleDosTerminal), keyEquivalent: "t")
-        // dosItem.target = self
-        // menu.addItem(dosItem)
-
         let kbItem = NSMenuItem(title: "Keyboard Listener", action: #selector(contextToggleKeyboardListener), keyEquivalent: "k")
         kbItem.target = self
         menu.addItem(kbItem)
@@ -207,11 +201,6 @@ class ClippyWindow: NSWindow {
     @objc private func contextToggleDebugLog() {
         onToggleDebugLog?()
     }
-
-    // Temporarily deactivated
-    // @objc private func contextToggleDosTerminal() {
-    //     onToggleDosTerminal?()
-    // }
 
     @objc private func contextToggleKeyboardListener() {
         onToggleKeyboardListener?()

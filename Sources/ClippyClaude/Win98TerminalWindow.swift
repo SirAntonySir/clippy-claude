@@ -89,7 +89,9 @@ private class TerminalTextView: NSTextView {
            let chars = event.charactersIgnoringModifiers,
            let scalar = chars.unicodeScalars.first,
            scalar.value < 128 {
-            sendInput?(String(UnicodeScalar(scalar.value & 0x1F)!))
+            if let controlChar = UnicodeScalar(scalar.value & 0x1F) {
+                sendInput?(String(controlChar))
+            }
             return
         }
 
@@ -132,9 +134,9 @@ class Win98TerminalWindow: NSWindow {
     init() {
         chrome = Win98Chrome()
 
-        let screen = NSScreen.main ?? NSScreen.screens[0]
-        let x = screen.visibleFrame.minX + 60
-        let y = screen.visibleFrame.midY - 175
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let x = (screen?.visibleFrame.minX ?? 0) + 60
+        let y = (screen?.visibleFrame.midY ?? 200) - 175
         let frame = NSRect(x: x, y: y, width: 560, height: 380)
 
         super.init(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -275,7 +277,8 @@ private class Win98Chrome: NSView {
             setenv("LANG", "en_US.UTF-8", 1)
             let argv: [UnsafeMutablePointer<CChar>?] = [strdup("zsh"), strdup("--login"), nil]
             argv.withUnsafeBufferPointer { buf in
-                _ = execv("/bin/zsh", buf.baseAddress!)
+                guard let base = buf.baseAddress else { _exit(1) }
+                _ = execv("/bin/zsh", base)
             }
             _exit(1)
         }
@@ -331,7 +334,8 @@ private class Win98Chrome: NSView {
         guard masterFd >= 0 else { return }
         let bytes = Array(text.utf8)
         bytes.withUnsafeBufferPointer { ptr in
-            _ = write(masterFd, ptr.baseAddress!, ptr.count)
+            guard let base = ptr.baseAddress else { return }
+            _ = write(masterFd, base, ptr.count)
         }
     }
 

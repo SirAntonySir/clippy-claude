@@ -25,10 +25,16 @@ class ClippyHttpServer {
     }
 
     func start() {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+            print("[clippy] Invalid port: \(port)")
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+            return
+        }
+
         do {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
-            listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
+            listener = try NWListener(using: params, on: nwPort)
         } catch {
             print("[clippy] Failed to create listener: \(error)")
             DispatchQueue.main.async { NSApp.terminate(nil) }

@@ -117,21 +117,36 @@ class AnimationEngine {
     }
 
     init() {
-        let dataURL = Bundle.module.url(forResource: "agent", withExtension: "json")!
-        let data = try! Data(contentsOf: dataURL)
-        self.agentData = try! JSONDecoder().decode(AgentData.self, from: data)
+        guard let dataURL = Bundle.module.url(forResource: "agent", withExtension: "json") else {
+            fatalError("[clippy] Missing agent.json in bundle")
+        }
+        guard let imageURL = Bundle.module.url(forResource: "map", withExtension: "png") else {
+            fatalError("[clippy] Missing map.png in bundle")
+        }
 
-        let imageURL = Bundle.module.url(forResource: "map", withExtension: "png")!
-        let provider = CGDataProvider(url: imageURL as CFURL)!
-        self.cgSpriteSheet = CGImage(
-            pngDataProviderSource: provider,
-            decode: nil,
-            shouldInterpolate: false,
-            intent: .defaultIntent
-        )!
+        do {
+            let data = try Data(contentsOf: dataURL)
+            self.agentData = try JSONDecoder().decode(AgentData.self, from: data)
+        } catch {
+            fatalError("[clippy] Failed to load agent.json: \(error)")
+        }
+
+        guard let provider = CGDataProvider(url: imageURL as CFURL),
+              let image = CGImage(pngDataProviderSource: provider, decode: nil,
+                                  shouldInterpolate: false, intent: .defaultIntent) else {
+            fatalError("[clippy] Failed to load sprite sheet from map.png")
+        }
+        self.cgSpriteSheet = image
 
         self.frameWidth = agentData.framesize[0]
         self.frameHeight = agentData.framesize[1]
+    }
+
+    deinit {
+        animationTimer?.invalidate()
+        idleTimer?.invalidate()
+        idleSpeechTimer?.invalidate()
+        loopRotationTimer?.invalidate()
     }
 
     // MARK: - Transition API
@@ -221,7 +236,7 @@ class AnimationEngine {
         currentAnimation = animName
         frameIndex = 0
 
-        let anim = agentData.animations[animName]!
+        guard let anim = agentData.animations[animName] else { return }
         renderNextFrame(anim, generation: gen)
     }
 
@@ -235,8 +250,8 @@ class AnimationEngine {
         let frame = anim.frames[frameIndex]
 
         // Extract and display frame
-        if let images = frame.images, let coords = images.first, coords.count >= 2 {
-            let image = extractFrame(x: coords[0], y: coords[1])
+        if let images = frame.images, let coords = images.first, coords.count >= 2,
+           let image = extractFrame(x: coords[0], y: coords[1]) {
             onFrameUpdate?(image)
         }
 
@@ -267,9 +282,8 @@ class AnimationEngine {
 
     private func onAnimationEnd() {
         // If looping, replay the same animation
-        if looping, let anim = currentAnimation {
+        if looping, let animName = currentAnimation, let animation = agentData.animations[animName] {
             frameIndex = 0
-            let animation = agentData.animations[anim]!
             renderNextFrame(animation, generation: generation)
             return
         }
@@ -291,11 +305,11 @@ class AnimationEngine {
             guard let self, self.currentAnimation == nil else { return }
 
             // After many idle cycles, Clippy falls asleep
-            if self.idleCycleCount > 5 && Bool.random() {
+            if self.idleCycleCount > 5 && Bool.random(),
+               let snooze = self.snoozeAnimations.randomElement() {
                 self.onTransition?()
-                self.playAnimation(self.snoozeAnimations.randomElement()!)
-            } else {
-                let pick = self.idleAnimations.randomElement()!
+                self.playAnimation(snooze)
+            } else if let pick = self.idleAnimations.randomElement() {
                 self.onTransition?()
                 self.playAnimation(pick)
             }
@@ -304,9 +318,9 @@ class AnimationEngine {
 
     // MARK: - Sprite extraction
 
-    private func extractFrame(x: Int, y: Int) -> NSImage {
+    private func extractFrame(x: Int, y: Int) -> NSImage? {
         let rect = CGRect(x: x, y: y, width: frameWidth, height: frameHeight)
-        let cropped = cgSpriteSheet.cropping(to: rect)!
+        guard let cropped = cgSpriteSheet.cropping(to: rect) else { return nil }
         return NSImage(cgImage: cropped, size: NSSize(width: frameWidth, height: frameHeight))
     }
 
@@ -317,8 +331,8 @@ class AnimationEngine {
         let delay = 30.0 + Double.random(in: 0...30)
         idleSpeechTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             guard let self else { return }
-            if self.isIdle || self.currentAnimation == nil {
-                let msg = self.idleMessages.randomElement()!
+            if self.isIdle || self.currentAnimation == nil,
+               let msg = self.idleMessages.randomElement() {
                 self.onSpeech?(msg)
             }
             self.scheduleIdleSpeech()

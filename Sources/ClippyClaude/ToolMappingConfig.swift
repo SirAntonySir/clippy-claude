@@ -30,21 +30,21 @@ enum SettingsManager {
             toolMappings: [
                 // Tools — processing
                 "bash":      ToolMapping(animations: ["Processing", "GetTechy", "Thinking", "Save"], speech: "Running a command\u{2026}"),
-                "edit":      ToolMapping(animations: ["GetTechy", "GetArtsy", "Writing"], speech: "Editing code\u{2026}"),
-                "write":     ToolMapping(animations: ["Save", "Writing", "Print"], speech: "Writing a file\u{2026}"),
+                "edit":      ToolMapping(animations: ["GetTechy", "GetArtsy", "IdleHeadScratch", "Print", "Save"], speech: "Editing code\u{2026}"),
+                "write":     ToolMapping(animations: ["Save", "Print"], speech: "Writing a file\u{2026}"),
                 "agent":     ToolMapping(animations: ["Processing", "GetTechy", "GetArtsy", "Thinking"], speech: "Calling for backup\u{2026}"),
                 "skill":     ToolMapping(animations: ["GetTechy", "GetArtsy", "Processing"], speech: "Using a skill\u{2026}"),
                 "notebook":  ToolMapping(animations: ["GetArtsy", "Writing", "GetTechy"], speech: "Working in a notebook\u{2026}"),
                 "print":     ToolMapping(animations: ["Print", "Save"], speech: "Preparing output\u{2026}"),
                 "cron":      ToolMapping(animations: ["CheckingSomething", "Processing"], speech: "Setting a schedule\u{2026}"),
                 // Tools — search
-                "read":      ToolMapping(animations: ["Searching", "CheckingSomething", "LookDown", "LookDownLeft"], speech: "Reading a file\u{2026}"),
-                "glob":      ToolMapping(animations: ["Searching", "CheckingSomething", "LookDown"], speech: "Finding files\u{2026}"),
-                "grep":      ToolMapping(animations: ["Searching", "CheckingSomething", "LookLeft", "LookRight"], speech: "Searching code\u{2026}"),
-                "websearch": ToolMapping(animations: ["Searching", "CheckingSomething", "LookUpLeft", "LookUpRight"], speech: "Searching the web\u{2026}"),
-                "webfetch":  ToolMapping(animations: ["Searching", "CheckingSomething", "LookUp"], speech: "Fetching a page\u{2026}"),
+                "read":      ToolMapping(animations: ["CheckingSomething"], speech: "Reading a file\u{2026}"),
+                "glob":      ToolMapping(animations: ["Searching", "CheckingSomething"], speech: "Finding files\u{2026}"),
+                "grep":      ToolMapping(animations: ["Searching", "CheckingSomething"], speech: "Searching code\u{2026}"),
+                "websearch": ToolMapping(animations: ["Searching"], speech: "Searching the web\u{2026}"),
+                "webfetch":  ToolMapping(animations: ["CheckingSomething"], speech: "Fetching a page\u{2026}"),
                 "lsp":       ToolMapping(animations: ["Searching", "CheckingSomething", "Explain"], speech: "Analyzing code\u{2026}"),
-                "task":      ToolMapping(animations: ["CheckingSomething", "Explain", "LookDown"], speech: "Checking tasks\u{2026}"),
+                "task":      ToolMapping(animations: ["CheckingSomething", "Explain"], speech: "Checking tasks\u{2026}"),
                 // Tools — specific
                 "mail":      ToolMapping(animations: ["SendMail"], speech: "Sending a message\u{2026}"),
                 "delete":    ToolMapping(animations: ["EmptyTrash", "GetAttention"], speech: "Cleaning up\u{2026}"),
@@ -111,11 +111,20 @@ enum SettingsManager {
     static func save(_ settings: ClippySettings) {
         let fm = FileManager.default
         if !fm.fileExists(atPath: settingsDir) {
-            try? fm.createDirectory(atPath: settingsDir, withIntermediateDirectories: true)
+            do {
+                try fm.createDirectory(atPath: settingsDir, withIntermediateDirectories: true)
+            } catch {
+                print("[clippy] Failed to create settings directory: \(error)")
+                return
+            }
         }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(settings) else { return }
-        try? data.write(to: URL(fileURLWithPath: settingsPath), options: .atomic)
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(settings)
+            try data.write(to: URL(fileURLWithPath: settingsPath), options: .atomic)
+        } catch {
+            print("[clippy] Failed to save settings: \(error)")
+        }
     }
 }

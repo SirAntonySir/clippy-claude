@@ -55,10 +55,14 @@ class DebugLogWindow: NSWindow {
         textView.scrollToEndOfDocument(nil)
     }
 
-    private static func timestamp() -> String {
+    private static let timestampFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "HH:mm:ss.SSS"
-        return df.string(from: Date())
+        return df
+    }()
+
+    private static func timestamp() -> String {
+        timestampFormatter.string(from: Date())
     }
 
     private static func colorForType(_ type: String) -> NSColor {
