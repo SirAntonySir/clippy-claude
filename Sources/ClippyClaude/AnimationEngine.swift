@@ -79,7 +79,9 @@ class AnimationEngine {
     private let oneShotAnimations: Set<String> = [
         "SendMail", "Greeting", "GoodBye", "Congratulate", "Wave",
         "GetAttention", "EmptyTrash", "GetWizardy", "Alert",
-        "Hide", "Show",
+        "Hide", "Show","LookDown", "LookDownLeft", "LookDownRight",
+        "LookLeft", "LookRight",
+        "LookUp", "LookUpLeft", "LookUpRight"
     ]
 
     /// Animations excluded from menus (mislabeled, duplicates, or not useful).
