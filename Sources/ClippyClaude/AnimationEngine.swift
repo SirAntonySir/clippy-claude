@@ -59,7 +59,8 @@ class AnimationEngine {
     private var animationTimer: Timer?
     private var idleTimer: Timer?
     private var idleSpeechTimer: Timer?
-    private var pendingAnimation: String?
+    private var pendingTransition: (name: String, loop: Bool)?
+    private var isExiting = false
     private var idleCycleCount = 0
     private var generation = 0
 
@@ -152,50 +153,81 @@ class AnimationEngine {
     // MARK: - Transition API
 
     /// Primary API for switching animations with a transition style.
+    ///
+    /// Rules:
+    /// - One-shot animations play to completion and cannot be interrupted (except by `.cut`).
+    /// - A looping animation is not restarted if the same animation is requested again.
+    /// - When leaving a loop, the engine follows `exitBranch` frames for a graceful outro
+    ///   before transitioning to the next animation.
     func transition(to name: String, _ style: TransitionStyle = .blend, loop: Bool = false) {
         let animName = agentData.animations[name] != nil ? name : "Idle1_1"
-
-        // One-shot animations never loop, regardless of the request
         let effectiveLoop = loop && !oneShotAnimations.contains(animName)
 
         switch style {
         case .cut:
-            // Urgent — always interrupt, clear any queued animation
-            pendingAnimation = nil
+            // Urgent — always interrupt everything, play immediately
+            pendingTransition = nil
+            isExiting = false
             looping = effectiveLoop
+            cancelLoopRotationTimer()
+            if effectiveLoop { startLoopRotationTimer() }
             playAnimation(animName)
 
         case .blend:
-            if animName == currentAnimation && !loop { return }
-            pendingAnimation = nil
-            looping = effectiveLoop
-            if currentAnimation != nil {
-                onTransition?()
+            // Same animation already looping → keep going, don't restart
+            if animName == currentAnimation && looping {
+                return
             }
+
+            // One-shot playing → queue after it finishes
+            if let current = currentAnimation, oneShotAnimations.contains(current), !isExiting {
+                pendingTransition = (animName, effectiveLoop)
+                return
+            }
+
+            // Currently looping → exit gracefully via exitBranch, then play new animation
+            if looping {
+                pendingTransition = (animName, effectiveLoop)
+                looping = false
+                isExiting = true
+                cancelLoopRotationTimer()
+                return
+            }
+
+            // Already exiting → just update the pending target
+            if isExiting {
+                pendingTransition = (animName, effectiveLoop)
+                return
+            }
+
+            // Normal blend — play immediately
+            pendingTransition = nil
+            looping = effectiveLoop
+            cancelLoopRotationTimer()
+            if effectiveLoop { startLoopRotationTimer() }
+            if currentAnimation != nil { onTransition?() }
             playAnimation(animName)
 
         case .queue:
             if animName == currentAnimation { return }
             if currentAnimation != nil && !isIdle {
-                pendingAnimation = animName
+                pendingTransition = (animName, effectiveLoop)
             } else {
+                pendingTransition = nil
                 looping = effectiveLoop
+                cancelLoopRotationTimer()
+                if effectiveLoop { startLoopRotationTimer() }
                 if currentAnimation != nil { onTransition?() }
                 playAnimation(animName)
             }
         }
-
-        // Start or stop the rotation timer based on looping state
-        if effectiveLoop {
-            startLoopRotationTimer()
-        } else {
-            cancelLoopRotationTimer()
-        }
     }
 
-    /// Stop looping and return to idle.
+    /// Stop looping and begin the exit sequence (follows exitBranch frames).
     func stopLooping() {
+        guard looping else { return }
         looping = false
+        isExiting = true
         cancelLoopRotationTimer()
     }
 
@@ -255,6 +287,17 @@ class AnimationEngine {
             onFrameUpdate?(image)
         }
 
+        // Exit sequence: follow exitBranch or advance sequentially (skip branching to avoid re-looping)
+        if isExiting {
+            if let exitIdx = frame.exitBranch {
+                frameIndex = exitIdx
+            } else {
+                frameIndex += 1
+            }
+            scheduleNextFrame(anim, delay: frame.duration, generation: gen)
+            return
+        }
+
         // Handle probabilistic branching (cumulative weights)
         if let branching = frame.branching {
             let roll = Double.random(in: 0...100)
@@ -288,13 +331,17 @@ class AnimationEngine {
             return
         }
 
+        isExiting = false
         currentAnimation = nil
 
-        // Play pending animation if one was queued
-        if let pending = pendingAnimation {
-            pendingAnimation = nil
+        // Play pending transition if one was queued (from loop exit, one-shot completion, or .queue)
+        if let pending = pendingTransition {
+            pendingTransition = nil
+            looping = pending.loop
+            cancelLoopRotationTimer()
+            if pending.loop { startLoopRotationTimer() }
             onTransition?()
-            playAnimation(pending)
+            playAnimation(pending.name)
             return
         }
 
